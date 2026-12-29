@@ -6,6 +6,10 @@ import type { analysisInputSchema } from '@/lib/analysis';
 import { analysisInstructions } from './analysis.prompt';
 import { analysisDraftSchema } from './analysis.schema';
 import { getAnalysisModel } from './openrouter.client';
+import {
+  AnalysisEvidenceError,
+  assertAnalysisEvidence,
+} from '../analysis/analysis.evidence';
 
 type AnalysisInput = z.infer<typeof analysisInputSchema>;
 
@@ -19,20 +23,34 @@ export async function generateAnalysisDraft(input: AnalysisInput) {
       instructions,
       prompt,
       output: Output.object({ schema: analysisDraftSchema }),
-      maxOutputTokens: 1800,
+      maxOutputTokens: 4500,
       maxRetries: 0,
     });
+
+    assertAnalysisEvidence(output, input);
 
     return output;
   };
 
   try {
     return await generate(analysisInstructions);
-  } catch (error) {
-    if (!NoObjectGeneratedError.isInstance(error)) throw error;
+  } catch (error: unknown) {
+    const retryable =
+      NoObjectGeneratedError.isInstance(error) ||
+      error instanceof AnalysisEvidenceError;
 
-    return generate(
-      `${analysisInstructions}\nKeep quotes brief and return fewer items if needed.`,
-    );
+    if (!retryable) {
+      throw error;
+    }
+
+    return generate(`
+    ${analysisInstructions}
+
+    Check every requirement before returning your response.
+    Do not repeat requirement labels.
+    Copy quotations exactly from the supplied documents.
+    Keep quotations short and continuous.
+    Use null when CV evidence is missing.
+  `);
   }
 }

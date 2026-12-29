@@ -1,5 +1,6 @@
 import { analysisInputSchema } from '@/lib/analysis';
 import { generateAnalysisDraft } from '@/lib/llm/analysis.service';
+import { scoreRequirements } from '@/lib/analysis/analysis.scoring';
 
 export const runtime = 'nodejs';
 
@@ -26,9 +27,17 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!process.env.OPENROUTER_API_KEY?.trim() || !process.env.OPENROUTER_MODEL?.trim()) {
+  if (
+    !process.env.OPENROUTER_API_KEY?.trim() ||
+    !process.env.OPENROUTER_MODEL?.trim()
+  ) {
     return Response.json(
-      { error: { code: 'model_not_configured', message: 'The model is not configured.' } },
+      {
+        error: {
+          code: 'model_not_configured',
+          message: 'The model is not configured.',
+        },
+      },
       { status: 500 },
     );
   }
@@ -36,18 +45,33 @@ export async function POST(request: Request) {
   try {
     const draft = await generateAnalysisDraft(input.data);
 
-    return Response.json(draft, {
-      headers: { 'Cache-Control': 'no-store' },
-    });
-  } catch {
+    const scoring = scoreRequirements(draft.requirements);
+
     return Response.json(
       {
-        error: {
-          code: 'generation_failed',
-          message: 'Could not generate an analysis draft.',
-        },
+        ...draft,
+        ...scoring,
       },
-      { status: 502 },
+      {
+        headers: { 'Cache-Control': 'no-store' },
+      },
     );
-  }
+  } catch (error: unknown) {
+  console.error(
+    'Analysis failed:',
+    error instanceof Error
+      ? { name: error.name, message: error.message }
+      : 'Unknown error',
+  );
+
+  return Response.json(
+    {
+      error: {
+        code: 'generation_failed',
+        message: 'Could not generate an analysis.',
+      },
+    },
+    { status: 502 },
+  );
+}
 }
