@@ -16,10 +16,11 @@ import {
   analysisInputSchema,
   MAX_CV_LENGTH,
   MAX_JOB_LENGTH,
-  sampleInput,
-  sampleReportSchema,
-  type SampleReport,
+  type AnalysisInput,
 } from '@/lib/analysis';
+import { sampleReport } from '@/lib/analysis/analysis.sample';
+import type { AnalysisReportData } from '@/lib/analysis/analysis.report';
+import { requestAnalysis } from './analysis.api';
 import AnalysisReport from './AnalysisReport';
 import AnalyzerNavbar from './AnalyzerNavbar';
 import ResumePdfPicker from './ResumePdfPicker';
@@ -36,17 +37,17 @@ const benefits = [
   {
     Icon: FileText,
     title: 'Evidence for every point',
-    text: 'Each score and each gap points to the exact words in your CV or the job posting.',
+    text: 'Review quotations from your CV and the job posting for each requirement.',
   },
   {
     Icon: CircleCheck,
-    title: 'Never invents experience',
-    text: 'Rewrite suggestions only reword facts that are already in your CV.',
+    title: 'Review the evidence',
+    text: 'The model estimates matches. Check its judgments yourself.',
   },
   {
     Icon: Shield,
     title: 'Private by default',
-    text: 'Your PDF is read in memory and not stored. Saved results expire automatically.',
+    text: 'The app does not save your PDF or report. CV text and job details are sent to the configured AI provider.',
   },
 ];
 
@@ -54,28 +55,23 @@ export default function AnalyzerForm() {
   const [mode, setMode] = useState<'pdf' | 'text'>('pdf');
   const [resumeText, setResumeText] = useState('');
   const [jobDescription, setJobDescription] = useState('');
-  const [report, setReport] = useState<SampleReport | null>(null);
+  const [report, setReport] = useState<AnalysisReportData | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [extractingPdf, setExtractingPdf] = useState(false);
   const busy = pending || extractingPdf;
 
-  async function requestReport(input: typeof sampleInput) {
+  async function requestReport(input: AnalysisInput) {
     setError('');
     setPending(true);
+
     try {
-      const response = await fetch('/api/analyses', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      if (!response.ok) throw new Error('Analysis request failed');
-      const result = sampleReportSchema.safeParse(await response.json());
-      if (!result.success) throw new Error('Unexpected report format');
-      setReport(result.data);
-    } catch {
-      setError('The sample report could not be loaded. Try again.');
+      setReport(await requestAnalysis(input));
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : 'Analysis failed. Try again.',
+      );
     } finally {
       setPending(false);
     }
@@ -137,7 +133,7 @@ export default function AnalyzerForm() {
             <section className="flex flex-col items-center gap-4 text-center">
               <p className="inline-flex min-h-7.5 items-center gap-2 rounded-full bg-[#EDEDFC] px-3.5 text-[13px] font-semibold text-[#4F46E5]">
                 <LockKeyhole size={14} strokeWidth={2.2} aria-hidden="true" />
-                No account needed. Your PDF is never stored.
+                No account needed. Reports are not saved by this app.
               </p>
               <h1 className="max-w-180 text-[clamp(30px,5vw,46px)] leading-[1.1] font-bold tracking-tight">
                 See how well your CV fits the job
@@ -256,7 +252,10 @@ export default function AnalyzerForm() {
                       className="mt-0.75 size-4.5 shrink-0 accent-[#4F46E5]"
                     />
                     <span>
-                      Save this analysis for 30 days so I can compare versions
+                      <p className={caption}>
+                        By analyzing, you send CV text and job details to
+                        OpenRouter and its selected model provider.
+                      </p>
                       <span
                         id="save-note"
                         className={`block font-normal ${caption}`}
@@ -271,18 +270,24 @@ export default function AnalyzerForm() {
                       type="button"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => void requestReport(sampleInput)}
+                      onClick={() => {
+                        setError('');
+                        setReport(sampleReport);
+                      }}
                       className="h-13.5 rounded-[14px] border-[#8A94A6] px-5.5 text-[15px] font-semibold"
                     >
                       Try a sample
                     </Button>
-                    <span className={caption}>Takes about 20 seconds</span>
                     <Button
                       type="submit"
                       disabled={busy}
                       className="h-13 gap-2.5 rounded-[14px] bg-[#4F46E5] px-7 text-base font-semibold text-white hover:bg-indigo-700"
                     >
-                      {extractingPdf ? 'Reading PDF…' : pending ? 'Loading…' : 'Analyze match'}
+                      {extractingPdf
+                        ? 'Reading PDF…'
+                        : pending
+                          ? 'Analyzing…'
+                          : 'Analyze match'}
                       <ArrowRight
                         className="size-4.5"
                         strokeWidth={2.2}
@@ -314,13 +319,15 @@ export default function AnalyzerForm() {
           </>
         )}
         <p id="how" className={`mt-10 text-center ${caption}`}>
-          The match score is an estimate from a published rubric. It does not
-          predict the result of any employer&apos;s applicant tracking system.
+          Matched = full credit, partial = half, missing = zero. Required
+          criteria count twice. Categories without requirements are excluded.
+          This does not predict any employer&apos;s applicant tracking system.
         </p>
       </main>
       <p id="privacy" className={`bg-white py-4 ${frame} ${caption}`}>
-        Design preview. Sample reports use fictional data. PDF processing, live
-        scoring, and saving are planned features.
+        Sample reports use fictional data. Live analysis sends the submitted
+        text to OpenRouter and its selected model provider. Avoid including
+        unnecessary personal details.
       </p>
     </div>
   );

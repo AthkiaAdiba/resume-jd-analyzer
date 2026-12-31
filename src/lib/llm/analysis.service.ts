@@ -1,56 +1,75 @@
 import 'server-only';
 
-import { generateText, NoObjectGeneratedError, Output } from 'ai';
-import type { z } from 'zod';
-import type { analysisInputSchema } from '@/lib/analysis';
+import {
+  generateText,
+  NoObjectGeneratedError,
+  Output,
+} from 'ai';
+
+import type { AnalysisInput } from '@/lib/analysis';
+
 import { analysisInstructions } from './analysis.prompt';
-import { analysisDraftSchema } from './analysis.schema';
+import { analysisSelectionSchema } from './analysis.selection.schema';
 import { getAnalysisModel } from './openrouter.client';
+
 import {
   AnalysisEvidenceError,
   assertAnalysisEvidence,
 } from '../analysis/analysis.evidence';
 
-type AnalysisInput = z.infer<typeof analysisInputSchema>;
+import {
+  createExcerpts,
+  resolveEvidence,
+} from '../analysis/analysis.excerpts';
 
 export async function generateAnalysisDraft(input: AnalysisInput) {
   const model = getAnalysisModel();
-  const prompt = JSON.stringify(input);
 
-  const generate = async (instructions: string) => {
+  const cv = createExcerpts(input.resumeText);
+  const job = createExcerpts(input.jobDescription);
+
+  const prompt = JSON.stringify({ cv, job });
+
+  async function generate(instructions: string) {
     const { output } = await generateText({
       model,
       instructions,
       prompt,
-      output: Output.object({ schema: analysisDraftSchema }),
+      output: Output.object({
+        schema: analysisSelectionSchema,
+      }),
       maxOutputTokens: 4500,
       maxRetries: 0,
     });
 
-    assertAnalysisEvidence(output, input);
+    const draft = resolveEvidence(output, cv, job);
 
-    return output;
-  };
+    assertAnalysisEvidence(draft, input);
+
+    return draft;
+  }
 
   try {
     return await generate(analysisInstructions);
   } catch (error: unknown) {
-    const retryable =
-      NoObjectGeneratedError.isInstance(error) ||
-      error instanceof AnalysisEvidenceError;
-
-    if (!retryable) {
+    if (
+      !(error instanceof AnalysisEvidenceError) &&
+      !NoObjectGeneratedError.isInstance(error)
+    ) {
       throw error;
     }
 
-    return generate(`
-    ${analysisInstructions}
+    const feedback =
+      error instanceof AnalysisEvidenceError
+        ? error.message
+        : 'The previous output did not match the required schema.';
 
-    Check every requirement before returning your response.
-    Do not repeat requirement labels.
-    Copy quotations exactly from the supplied documents.
-    Keep quotations short and continuous.
-    Use null when CV evidence is missing.
-  `);
+    return generate(`
+      ${analysisInstructions}
+
+      Previous validation failure: ${feedback}
+
+      Check every selected ID, status and requirement before returning.
+    `);
   }
 }
