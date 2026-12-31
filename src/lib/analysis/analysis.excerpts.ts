@@ -7,24 +7,42 @@ const MAX_EXCERPT_LENGTH = 240;
 export function createExcerpts(text: string) {
   const excerpts: string[] = [];
 
-  const normalized = text
+  const blocks = text
     .normalize('NFC')
-    .replace(/\s+/gu, ' ')
-    .trim();
+    .split(/\r\n?|\n|(?=[●•▪‣])/u);
 
-  for (const sentence of normalized.split(/(?<=[.!?])\s+/u)) {
-    let remaining = sentence;
+  for (const block of blocks) {
+    const normalized = block
+      .replace(/\s+/gu, ' ')
+      .trim();
 
-    while (remaining.length > MAX_EXCERPT_LENGTH) {
-      const space = remaining.lastIndexOf(' ', MAX_EXCERPT_LENGTH);
-      const end = space > 0 ? space : MAX_EXCERPT_LENGTH;
+    if (!normalized) continue;
 
-      excerpts.push(remaining.slice(0, end));
+    const sentences = normalized.split(
+      /(?<=[.!?])\s+/u,
+    );
 
-      remaining = remaining.slice(end).trimStart();
+    for (const sentence of sentences) {
+      let remaining = sentence;
+
+      while (remaining.length > MAX_EXCERPT_LENGTH) {
+        const space = remaining.lastIndexOf(
+          ' ',
+          MAX_EXCERPT_LENGTH,
+        );
+
+        const end =
+          space > 0 ? space : MAX_EXCERPT_LENGTH;
+
+        excerpts.push(remaining.slice(0, end));
+
+        remaining = remaining.slice(end).trimStart();
+      }
+
+      if (remaining) {
+        excerpts.push(remaining);
+      }
     }
-
-    if (remaining) excerpts.push(remaining);
   }
 
   return excerpts.map((text, index) => ({
