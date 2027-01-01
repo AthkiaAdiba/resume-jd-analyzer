@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-
 import { evaluationDataset } from './analysis.dataset';
-
 import { analysisReportSchema } from '../src/lib/analysis/analysis.report';
-
 import { assertAnalysisEvidence } from '../src/lib/analysis/analysis.evidence';
 
 function normalize(text: string) {
@@ -54,18 +51,14 @@ describe('Live LLM evaluation', () => {
 
         return {
           requirement: expected.jobQuote,
-
           actualRequirement: actual?.requirement ?? 'Not extracted',
-
           found: Boolean(actual),
-
           categoryCorrect: actual?.category === expected.category,
-
           importanceCorrect: actual?.importance === expected.importance,
-
           statusCorrect: actual?.status === expected.status,
-
           evidenceCorrect: actual?.cvQuote === expected.cvQuote,
+          actualStatus: actual?.status ?? 'Not extracted',
+          actualEvidence: actual?.cvQuote ?? null,
         };
       });
 
