@@ -97,6 +97,19 @@ not the requirement position.
 
 Never invent IDs, qualifications, or quotations.
 
+CV and job excerpt IDs belong to separate lists.
+
+The same numeric ID may refer to different text
+in the CV and job.
+
+For matched or partial requirements, select an
+existing CV excerpt ID that supports the assessment.
+
+For missing requirements, cvEvidenceId must be null.
+
+Before returning, verify that every selected ID
+exists in its corresponding excerpt list.
+
 REASONS
 
 Provide a short, clear reason based on
