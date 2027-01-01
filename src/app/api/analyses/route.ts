@@ -4,8 +4,8 @@ import { scoreRequirements } from '@/lib/analysis/analysis.scoring';
 import { analysisReportSchema } from '@/lib/analysis/analysis.report';
 import { AnalysisEvidenceError } from '@/lib/analysis/analysis.evidence';
 import { createServerTiming } from '@/lib/performance/server-timing';
-
 import { APICallError, NoObjectGeneratedError } from 'ai';
+import { createAnalysisCancellation } from '@/lib/performance/analysis-cancellation';
 
 export const runtime = 'nodejs';
 
@@ -50,9 +50,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const cancellation = createAnalysisCancellation(request.signal);
+
   try {
     const draft = await timing.measure('generation', () =>
-      generateAnalysisDraft(input.data),
+      generateAnalysisDraft(input.data, cancellation.signal),
     );
 
     const report = await timing.measure('report', () =>
@@ -65,6 +67,26 @@ export async function POST(request: Request) {
 
     return reply(report);
   } catch (error: unknown) {
+    const abortStatus = cancellation.getAbortStatus();
+
+    if (abortStatus === 504) {
+      return reply(
+        {
+          error: 'The analysis took too long. Please try again.',
+        },
+        504,
+      );
+    }
+
+    if (abortStatus === 499) {
+      return reply(
+        {
+          error: 'The analysis was cancelled.',
+        },
+        499,
+      );
+    }
+
     if (error instanceof AnalysisEvidenceError) {
       console.error('[Analysis] Evidence validation failed:', error.message);
     } else if (NoObjectGeneratedError.isInstance(error)) {

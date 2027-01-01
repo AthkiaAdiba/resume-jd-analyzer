@@ -64,7 +64,10 @@ function sumKnown(values: (number | null)[]): number | null {
   return values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 }
 
-export async function generateAnalysisDraft(input: AnalysisInput) {
+export async function generateAnalysisDraft(
+  input: AnalysisInput,
+  abortSignal?: AbortSignal,
+) {
   const requestId = crypto.randomUUID();
   const startedAt = performance.now();
 
@@ -83,6 +86,8 @@ export async function generateAnalysisDraft(input: AnalysisInput) {
   let outcome: 'success' | 'failure' = 'failure';
 
   async function generate(instructions: string) {
+    abortSignal?.throwIfAborted();
+
     attempts += 1;
 
     const attempt = attempts;
@@ -91,6 +96,7 @@ export async function generateAnalysisDraft(input: AnalysisInput) {
       model,
       instructions,
       prompt,
+      abortSignal,
       output: Output.object({
         schema: selectionSchema,
       }),
@@ -110,6 +116,8 @@ export async function generateAnalysisDraft(input: AnalysisInput) {
       },
     });
 
+    abortSignal?.throwIfAborted();
+
     const draft = resolveEvidence(output, cv, job);
 
     assertAnalysisEvidence(draft, input);
@@ -123,6 +131,8 @@ export async function generateAnalysisDraft(input: AnalysisInput) {
     try {
       return await generate(analysisInstructions);
     } catch (error: unknown) {
+      abortSignal?.throwIfAborted();
+      
       if (
         !(error instanceof AnalysisEvidenceError) &&
         !NoObjectGeneratedError.isInstance(error)
