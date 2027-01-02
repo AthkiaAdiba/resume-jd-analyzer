@@ -6,16 +6,17 @@ import { AnalysisEvidenceError } from '@/lib/analysis/analysis.evidence';
 import { createServerTiming } from '@/lib/performance/server-timing';
 import { APICallError, NoObjectGeneratedError } from 'ai';
 import { createAnalysisCancellation } from '@/lib/performance/analysis-cancellation';
+import { checkRateLimit } from '@/lib/security/rate-limit';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
   const timing = createServerTiming();
 
-  function reply(body: unknown, status = 200) {
-    const headers = new Headers({
-      'Cache-Control': 'no-store',
-    });
+  function reply(body: unknown, status = 200, extraHeaders?: HeadersInit) {
+    const headers = new Headers(extraHeaders);
+
+    headers.set('Cache-Control', 'no-store');
 
     if (process.env.NODE_ENV === 'development') {
       headers.set('Server-Timing', timing.header());
@@ -46,6 +47,33 @@ export async function POST(request: Request) {
   ) {
     return reply(
       { error: 'Live analysis is not configured. Try the sample instead.' },
+      503,
+    );
+  }
+
+  const rateLimit = await timing.measure('rate_limit', () =>
+    checkRateLimit(request, 'analysis'),
+  );
+
+  if (!rateLimit.allowed) {
+    if (rateLimit.status === 429) {
+      return reply(
+        {
+          error:
+            'Too many analysis requests. Please try again later or try the sample instead.',
+        },
+        429,
+        {
+          'Retry-After': String(rateLimit.retryAfter),
+        },
+      );
+    }
+
+    return reply(
+      {
+        error:
+          'Live analysis is temporarily unavailable. Try the sample instead.',
+      },
       503,
     );
   }
